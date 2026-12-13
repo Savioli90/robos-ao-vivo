@@ -1,0 +1,5 @@
+{
+  "name": "robos-ao-vivo",
+  "owner": { "name": "Savioli90" },
+  "plugins": [{ "name": "robos-ao-vivo", "source": "./" }]
+}

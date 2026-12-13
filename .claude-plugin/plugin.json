@@ -1,0 +1,19 @@
+{
+  "name": "robos-ao-vivo",
+  "version": "0.1.0",
+  "description": "Painel lateral futurista: uma equipe de robôs mostra ao vivo o que o Claude está fazendo",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "sensores": {
+      "type": "string",
+      "title": "Arquivo de sensores (opcional)",
+      "description": "Caminho de um JSON com CPU/GPU/RAM, ex.: {\"cpu\":12,\"cpu_temp\":45,\"gpu\":3,\"gpu_temp\":38,\"ram\":40,\"em\":<segundos unix>}. Vazio = sem hardware.",
+      "default": ""
+    }
+  },
+  "author": {
+    "name": "Savioli90"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/Savioli90/robos-ao-vivo"
+}
