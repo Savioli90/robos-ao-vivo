@@ -72,6 +72,19 @@ function corta(s: string, n = 60): string {
   return limpo.length > n ? limpo.slice(0, n - 1) + '…' : limpo
 }
 
+const APAGAR = 'Remove-Item|rm|del|rmdir|rd'
+const BAIXAR = 'curl|wget|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|git clone'
+const COPIAR = 'Copy-Item|cp|robocopy|xcopy|Move-Item|mv'
+
+// Acha um comando só onde ele é mesmo um comando: no começo de uma instrução e fora de aspas.
+// Sem isso, um texto como 'menu del giorno' parecia um "del".
+function achaComando(cmd: string, nomes: string): { nome: string; fim: number } | undefined {
+  const semTexto = cmd.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, t => '_'.repeat(t.length))
+  const m = semTexto.match(new RegExp(`(?:^|[;|&\\n{(=]|\\b(?:do|then|else|sudo|xargs)\\b)[ \\t]*(${nomes})(?=\\s|$)`, 'i'))
+  if (!m || m.index === undefined) return undefined
+  return { nome: m[1] ?? '', fim: m.index + m[0].length }
+}
+
 function classifica(ferramenta: string, e: Record<string, unknown>): { categoria: string; detalhe: string } {
   const cmd = texto(e.command)
   const desc = texto(e.description)
@@ -79,9 +92,9 @@ function classifica(ferramenta: string, e: Record<string, unknown>): { categoria
     let categoria = 'comando'
     const h = heredoc(cmd)
     if (h) return { categoria: 'editar', detalhe: desc || h.arquivo }
-    if (/\b(Remove-Item|rm|del|rmdir|rd)\b/i.test(cmd)) categoria = 'apagar'
-    else if (/\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|git clone)\b/i.test(cmd)) categoria = 'baixar'
-    else if (/\b(Copy-Item|cp|robocopy|xcopy|Move-Item|mv)\b/i.test(cmd)) categoria = 'copiar'
+    if (achaComando(cmd, APAGAR)) categoria = 'apagar'
+    else if (achaComando(cmd, BAIXAR)) categoria = 'baixar'
+    else if (achaComando(cmd, COPIAR)) categoria = 'copiar'
     return { categoria, detalhe: desc || cmd }
   }
   const arquivo = nomeArquivo(texto(e.file_path) || texto(e.notebook_path) || texto(e.path))
@@ -297,10 +310,10 @@ function nomeCurto(caminho: string): string {
   return n.length > 28 ? n.slice(0, 27) + '…' : n || limpo
 }
 
-function argumentos(cmd: string, alvo: RegExp): string[] {
-  const m = cmd.match(alvo)
-  if (!m || m.index === undefined) return []
-  const resto = cmd.slice(m.index + m[0].length).split(/[;|\n]|&&/)[0] ?? ''
+function argumentos(cmd: string, alvo: string): string[] {
+  const m = achaComando(cmd, alvo)
+  if (!m) return []
+  const resto = cmd.slice(m.fim).split(/[;|\n]|&&/)[0] ?? ''
   const tokens = resto.match(/"[^"]*"|'[^']*'|\S+/g) ?? []
   const saida: string[] = []
   let pular = false
@@ -336,12 +349,12 @@ function montaTela(id: string, ferramenta: string, categoria: string, e: Record<
     return { ...base, tipo: 'codigo', arquivo: h.arquivo, adicionadas: a.linhas, resto: a.resto }
   }
   if (categoria === 'apagar') {
-    const alvos = argumentos(cmd, /\b(Remove-Item|rm|del|rmdir|rd)\b/i).map(nomeCurto)
+    const alvos = argumentos(cmd, APAGAR).map(nomeCurto)
     return { ...base, tipo: 'apagar', de: alvos.slice(0, 2).join(', ') + (alvos.length > 2 ? ` +${alvos.length - 2}` : '') || 'arquivo', para: 'lixeira' }
   }
   if (categoria === 'copiar') {
-    const args = argumentos(cmd, /\b(Copy-Item|Move-Item|robocopy|xcopy|cp|mv)\b/i)
-    return { ...base, tipo: 'transporte', de: nomeCurto(args[0] ?? 'origem'), para: nomeCurto(args[1] ?? 'destino'), arquivo: /move|mv/i.test(cmd) ? 'movendo' : 'copiando' }
+    const args = argumentos(cmd, COPIAR)
+    return { ...base, tipo: 'transporte', de: nomeCurto(args[0] ?? 'origem'), para: nomeCurto(args[1] ?? 'destino'), arquivo: /^(move-item|mv)$/i.test(achaComando(cmd, COPIAR)?.nome ?? '') ? 'movendo' : 'copiando' }
   }
   if (categoria === 'baixar') {
     const url = cmd.match(/https?:\/\/[^\s"']+/)?.[0] ?? ''
@@ -361,8 +374,9 @@ function iconeNuvem(x: number, y: number, cor: string): string {
   return `<path d="M${x - 30} ${y + 16}h56a15 15 0 0 0 -2 -30a21 21 0 0 0 -40 -5a14 14 0 0 0 -14 35z" fill="#111b2e" stroke="${cor}" stroke-width="2" stroke-linejoin="round"/>`
 }
 
-function iconeLixeira(x: number, y: number, cor: string): string {
-  return `<g><animateTransform attributeName="transform" type="rotate" values="0 ${x + 24} ${y - 18};-18 ${x + 24} ${y - 18};0 ${x + 24} ${y - 18}" dur="1.6s" repeatCount="indefinite"/><path d="M${x - 26} ${y - 18}h52" stroke="${cor}" stroke-width="3" stroke-linecap="round"/><path d="M${x - 7} ${y - 18}v-5h14v5" fill="none" stroke="${cor}" stroke-width="2"/></g>
+function iconeLixeira(x: number, y: number, cor: string, ativo: boolean): string {
+  const tampa = ativo ? `<animateTransform attributeName="transform" type="rotate" values="0 ${x + 24} ${y - 18};-18 ${x + 24} ${y - 18};0 ${x + 24} ${y - 18}" dur="1.6s" repeatCount="indefinite"/>` : ''
+  return `<g>${tampa}<path d="M${x - 26} ${y - 18}h52" stroke="${cor}" stroke-width="3" stroke-linecap="round"/><path d="M${x - 7} ${y - 18}v-5h14v5" fill="none" stroke="${cor}" stroke-width="2"/></g>
 <path d="M${x - 21} ${y - 12}l4 42h34l4 -42z" fill="#111b2e" stroke="${cor}" stroke-width="2" stroke-linejoin="round"/>
 <path d="M${x - 8} ${y - 4}v28M${x} ${y - 4}v28M${x + 8} ${y - 4}v28" stroke="${cor}" stroke-opacity="0.5"/>`
 }
@@ -378,10 +392,10 @@ function curto(s: string, n: number): string {
   return s.length > n ? s.slice(0, n - 1) + '…' : s
 }
 
-function transporteSvg(t: Tela, cat: Categoria): string {
+function transporteSvg(t: Tela, cat: Categoria, ativo: boolean): string {
   const cor = cat.cor
   const esq = t.tipo === 'baixar' ? iconeNuvem(110, 70, cor) : iconePasta(110, 70, cor)
-  const dir = t.tipo === 'apagar' ? iconeLixeira(450, 72, cor) : iconePasta(450, 70, cor)
+  const dir = t.tipo === 'apagar' ? iconeLixeira(450, 72, cor, ativo) : iconePasta(450, 70, cor)
   const caminho = t.tipo === 'apagar' ? 'M110 60 Q280 -10 450 62' : 'M135 62 Q280 0 425 62'
   const titulo =
     t.tipo === 'apagar' ? `apagando ${t.de}` : t.tipo === 'baixar' ? `baixando ${t.para}` : `${t.arquivo} ${t.de} → ${t.para}`
@@ -393,7 +407,7 @@ function transporteSvg(t: Tela, cat: Categoria): string {
 <path d="${caminho}" fill="none" stroke="${cor}" stroke-opacity="0.25" stroke-dasharray="3 6"/>
 ${esq}
 ${dir}
-${arquivoVoando(caminho, cor, t.tipo === 'apagar')}
+${ativo ? arquivoVoando(caminho, cor, t.tipo === 'apagar') : ''}
 <text x="110" y="118" text-anchor="middle" font-family="monospace" font-size="11" fill="#cbd5e1">${esc(curto(rotEsq, 24))}</text>
 <text x="450" y="118" text-anchor="middle" font-family="monospace" font-size="11" fill="#cbd5e1">${esc(curto(rotDir, 24))}</text>
 <text x="280" y="20" text-anchor="middle" font-family="monospace" font-size="11" font-weight="bold" fill="${cor}">${esc(curto(titulo, 60))}</text>
@@ -639,7 +653,7 @@ export const register: Register = (on, options) => {
         <Box alignItems="center" flexDirection="column">
           <Svg source={svg} alt={alt} width={560} height={352} isInteractive={true} />
         </Box>
-        {telao.tipo !== 'nada' && acaoTela && (
+        {telao.tipo !== 'nada' && acaoTela && (telao.tipo === 'codigo' || acaoTela.estado === 'rodando' || ultima?.id === telao.id) && (
           <Box flexDirection="column" gap={1}>
             <Box flexDirection="row" gap={1} alignItems="center">
               <Text mono size="caption" color={categoriaDe(telao.categoria).cor}>
@@ -687,7 +701,7 @@ export const register: Register = (on, options) => {
                 </Box>
               ) : (
                 <Svg
-                  source={transporteSvg(telao, categoriaDe(telao.categoria))}
+                  source={transporteSvg(telao, categoriaDe(telao.categoria), acaoTela.estado === 'rodando')}
                   alt={`${telao.tipo}: ${telao.de} para ${telao.para}`}
                   width={560}
                   height={132}
